@@ -29,6 +29,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import sys
 import time
 
@@ -151,9 +152,9 @@ def main() -> int:
     if not reference_power:
         print("  не найден эталонный блок бойлера — генерация невозможна")
         return 1
-    reference_energy = next((item for item in re.findall(r"source:\s*(sensor\.[a-z0-9_]+)", source_text)
-                             if "boiler" in item
-                             and (states.get(item, {}).get("attributes") or {}).get("device_class") == "energy"), None)
+    reference_energy = next((match.group(1) for match in re.finditer(
+        r"(?:boiler|heating_cable|attic_convector|pc)_energy_month:\s*\n\s*source:\s*(sensor\.[a-z0-9_]+)",
+        source_text)), None)
     mentions = {reference_power} | ({reference_energy} if reference_energy else set())
     blocks = collect_blocks(source_data, mentions, REFERENCE_SLUG)
     print(f"  эталон: {REFERENCE_SLUG} | сенсор мощности {reference_power} | блоков скопировано: {len(blocks)}")
@@ -186,6 +187,12 @@ def main() -> int:
         print(f"    {plug['name']} | {plug['area'] or 'без пространства'} | {plug['power']}")
 
     if not plugs:
+        # Резервная копия — вне папки packages: Home Assistant читает
+        # эту папку целиком, и копия рядом с рабочим файлом ломает конфигурацию.
+        if OUTPUT.exists():
+            backup_dir = OUTPUT.parents[1] / "packages_backup"
+            backup_dir.mkdir(exist_ok=True)
+            shutil.copy2(OUTPUT, backup_dir / f"energy_plugs.yaml.bak-{time.strftime('%Y%m%d-%H%M%S')}")
         OUTPUT.write_text(HEADER.format(stamp=time.strftime("%Y-%m-%d %H:%M"), count=0, areas="—")
                           + "template: []\n", encoding="utf-8", newline="\n")
         print("  нечего генерировать, файл очищен")
@@ -196,7 +203,8 @@ def main() -> int:
         replacements = {
             reference_power: plug["power"],
             reference_energy or "": plug["energy"],
-            REFERENCE_SLUG: re.sub(r"[^a-z0-9]+", "_", plug["name"].lower()).strip("_") or "plug",
+            REFERENCE_SLUG: "plug_" + re.sub(r"[^a-z0-9]+", "_",
+                                        re.sub(r"_power$", "", plug["power"].split(".", 1)[-1])),
             REFERENCE_SLUG.capitalize(): plug["name"],
         }
         replacements.pop("", None)
@@ -206,14 +214,14 @@ def main() -> int:
                 result["template"].append({"sensor": [new_item]})
             elif key in ("sensor",):
                 result["sensor"].append(new_item)
-            elif key == "utility_meter":
+            elif key in ("utility_meter", "input_number"):
                 name = new_item.pop("__key__", None)
+                # collect_blocks заворачивает запись словаря в {"__key__": ..., "value": ...};
+                # здесь служебный ключ уже снят, осталось развернуть value
+                if "value" in new_item and len(new_item) == 1:
+                    new_item = new_item["value"]
                 if name:
-                    result["utility_meter"][substitute(name, replacements)] = new_item
-            elif key == "input_number":
-                name = new_item.pop("__key__", None)
-                if name:
-                    result["input_number"][substitute(name, replacements)] = new_item
+                    result[key][substitute(name, replacements)] = new_item
 
     clean = {key: value for key, value in result.items() if value}
     OUTPUT.write_text(HEADER.format(stamp=time.strftime("%Y-%m-%d %H:%M"), count=len(plugs),

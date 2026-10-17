@@ -13,3 +13,4 @@ _source/
 Thumbs.db
 *.swp
 .tmp/
+*.bak-*
