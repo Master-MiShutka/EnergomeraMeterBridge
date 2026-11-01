@@ -62,7 +62,7 @@ template:
         state: >-
           {% set prefix = {'boiler': 'Кухня', 'heating_cable': 'Жилой дом', 'pc': 'Жилой дом',
                            'attic_convector': 'Мастерская', 'ev_charging': 'Мастерская',
-                           'rozetka_kholodilnik': 'Кухня', 'rozetka_2': 'Мастерская',
+                           'rozetka_kholodilnik': 'Кухня', 'rozetka_kotel': 'Жилой дом',
                            'rozetka_kholodilniki_mansarda': 'Мастерская'} -%}
           {% set by_area = {'Спальня': 'Жилой дом', 'Гостиная': 'Жилой дом', 'Зал': 'Жилой дом',
                             'Котельная': 'Жилой дом', 'Подвал': 'Мастерская',
@@ -95,7 +95,7 @@ template:
         state: >-
           {% set prefix = {'boiler': 'Кухня', 'heating_cable': 'Жилой дом', 'pc': 'Жилой дом',
                            'attic_convector': 'Мастерская', 'ev_charging': 'Мастерская',
-                           'rozetka_kholodilnik': 'Кухня', 'rozetka_2': 'Мастерская',
+                           'rozetka_kholodilnik': 'Кухня', 'rozetka_kotel': 'Жилой дом',
                            'rozetka_kholodilniki_mansarda': 'Мастерская'} -%}
           {% set by_area = {'Спальня': 'Жилой дом', 'Гостиная': 'Жилой дом', 'Зал': 'Жилой дом',
                             'Котельная': 'Жилой дом', 'Подвал': 'Мастерская',
@@ -128,7 +128,7 @@ template:
         state: >-
           {% set prefix = {'boiler': 'Кухня', 'heating_cable': 'Жилой дом', 'pc': 'Жилой дом',
                            'attic_convector': 'Мастерская', 'ev_charging': 'Мастерская',
-                           'rozetka_kholodilnik': 'Кухня', 'rozetka_2': 'Мастерская',
+                           'rozetka_kholodilnik': 'Кухня', 'rozetka_kotel': 'Жилой дом',
                            'rozetka_kholodilniki_mansarda': 'Мастерская'} -%}
           {% set by_area = {'Спальня': 'Жилой дом', 'Гостиная': 'Жилой дом', 'Зал': 'Жилой дом',
                             'Котельная': 'Жилой дом', 'Подвал': 'Мастерская',

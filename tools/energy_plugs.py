@@ -233,7 +233,14 @@ def main() -> int:
                 if "value" in new_item and len(new_item) == 1:
                     new_item = new_item["value"]
                 if name:
-                    result[key][substitute(name, replacements)] = new_item
+                    name = substitute(name, replacements)
+                    # Постоянный идентификатор: без него Home Assistant выводит
+                    # entity_id из названия заново при каждом запуске, и после
+                    # переименования устройства все счётчики получают новые имена
+                    # сущностей — а на них ссылаются ветви учёта и панель.
+                    if key == "utility_meter":
+                        new_item.setdefault("unique_id", name)
+                    result[key][name] = new_item
 
     # Розеткам без своего счётчика добавляем сенсор энергии из мощности.
     # Имя латиницей нарочно: Home Assistant строит entity_id из названия, и для

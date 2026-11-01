@@ -7,11 +7,23 @@
 #  Чтобы добавить розетку: назначьте ей пространство в Home Assistant и запустите
 #  генератор (кнопка «Обновить список розеток» на панели), затем template.reload.
 #
-#  Создано: 2026-11-01 13:50 | розеток: 3
-#  Пространства: Кухня, Мансарда, Мастерская 1 этаж
+#  Создано: 2026-11-01 14:47 | розеток: 3
+#  Пространства: Жилой дом, Кухня, Мансарда
 # ============================================================================
 
 template:
+- sensor:
+  - name: Розетка котёл cost rate
+    unique_id: plug_rozetka_2_cost_rate
+    unit_of_measurement: BYN/h
+    icon: mdi:cash
+    state: "{{ (states('sensor.rozetka_2_moshchnost') | float(0) / 1000\n    * states('sensor.current_electricity_price') | float(0)) | round(4) }}"
+- sensor:
+  - name: Розетка котёл saving rate
+    unique_id: plug_rozetka_2_saving_rate
+    unit_of_measurement: BYN/h
+    icon: mdi:piggy-bank
+    state: '{% set kw = states(''sensor.rozetka_2_moshchnost'') | float(0) / 1000 -%} {% set peak = states(''input_number.tariff_t1'') | float(0) -%} {% set price = states(''sensor.current_electricity_price'') | float(0) -%} {{ [kw * (peak - price), 0] | max | round(4) }}'
 - sensor:
   - name: Розетка холодильник cost rate
     unique_id: plug_rozetka_kholodilnik_cost_rate
@@ -36,19 +48,21 @@ template:
     unit_of_measurement: BYN/h
     icon: mdi:piggy-bank
     state: '{% set kw = states(''sensor.0xa4c138fab7a71712_power'') | float(0) / 1000 -%} {% set peak = states(''input_number.tariff_t1'') | float(0) -%} {% set price = states(''sensor.current_electricity_price'') | float(0) -%} {{ [kw * (peak - price), 0] | max | round(4) }}'
-- sensor:
-  - name: Розетка#2 cost rate
-    unique_id: plug_rozetka_2_cost_rate
-    unit_of_measurement: BYN/h
-    icon: mdi:cash
-    state: "{{ (states('sensor.rozetka_2_moshchnost') | float(0) / 1000\n    * states('sensor.current_electricity_price') | float(0)) | round(4) }}"
-- sensor:
-  - name: Розетка#2 saving rate
-    unique_id: plug_rozetka_2_saving_rate
-    unit_of_measurement: BYN/h
-    icon: mdi:piggy-bank
-    state: '{% set kw = states(''sensor.rozetka_2_moshchnost'') | float(0) / 1000 -%} {% set peak = states(''input_number.tariff_t1'') | float(0) -%} {% set price = states(''sensor.current_electricity_price'') | float(0) -%} {{ [kw * (peak - price), 0] | max | round(4) }}'
 sensor:
+- platform: integration
+  source: sensor.rozetka_2_cost_rate
+  name: Розетка котёл cost total
+  unique_id: plug_rozetka_2_cost_total
+  unit_time: h
+  method: left
+  round: 2
+- platform: integration
+  source: sensor.rozetka_2_saving_rate
+  name: Розетка котёл savings total
+  unique_id: plug_rozetka_2_savings_total
+  unit_time: h
+  method: left
+  round: 2
 - platform: integration
   source: sensor.rozetka_kholodilnik_cost_rate
   name: Розетка холодильник cost total
@@ -78,19 +92,13 @@ sensor:
   method: left
   round: 2
 - platform: integration
-  source: sensor.rozetka_2_cost_rate
-  name: Розетка#2 cost total
-  unique_id: plug_rozetka_2_cost_total
+  source: sensor.rozetka_2_moshchnost
+  name: plug_rozetka_2_energy
+  unique_id: plug_rozetka_2_energy
+  unit_prefix: k
   unit_time: h
   method: left
-  round: 2
-- platform: integration
-  source: sensor.rozetka_2_saving_rate
-  name: Розетка#2 savings total
-  unique_id: plug_rozetka_2_savings_total
-  unit_time: h
-  method: left
-  round: 2
+  round: 3
 - platform: integration
   source: sensor.rozetka_kholodilnik_moshchnost
   name: plug_rozetka_kholodilnik_energy
@@ -99,64 +107,75 @@ sensor:
   unit_time: h
   method: left
   round: 3
-- platform: integration
-  source: sensor.rozetka_2_moshchnost
-  name: plug_rozetka_2_energy
-  unique_id: plug_rozetka_2_energy
-  unit_prefix: k
-  unit_time: h
-  method: left
-  round: 3
 utility_meter:
+  plug_rozetka_2_cost_month:
+    source: sensor.rozetka_2_cost_total
+    name: Розетка котёл cost month
+    cycle: monthly
+    unique_id: plug_rozetka_2_cost_month
+  plug_rozetka_2_cost_today:
+    source: sensor.rozetka_2_cost_total
+    name: Розетка котёл cost today
+    cycle: daily
+    unique_id: plug_rozetka_2_cost_today
+  plug_rozetka_2_energy_month:
+    source: sensor.plug_rozetka_2_energy
+    name: Розетка котёл energy month
+    cycle: monthly
+    unique_id: plug_rozetka_2_energy_month
+  plug_rozetka_2_saving_month:
+    source: sensor.rozetka_2_savings_total
+    name: Розетка котёл saving month
+    cycle: monthly
+    unique_id: plug_rozetka_2_saving_month
   plug_rozetka_kholodilnik_cost_month:
     source: sensor.rozetka_kholodilnik_cost_total
     name: Розетка холодильник cost month
     cycle: monthly
+    unique_id: plug_rozetka_kholodilnik_cost_month
   plug_rozetka_kholodilnik_cost_today:
     source: sensor.rozetka_kholodilnik_cost_total
     name: Розетка холодильник cost today
     cycle: daily
+    unique_id: plug_rozetka_kholodilnik_cost_today
   plug_rozetka_kholodilnik_energy_month:
     source: sensor.plug_rozetka_kholodilnik_energy
     name: Розетка холодильник energy month
     cycle: monthly
+    unique_id: plug_rozetka_kholodilnik_energy_month
   plug_rozetka_kholodilnik_saving_month:
     source: sensor.rozetka_kholodilnik_savings_total
     name: Розетка холодильник saving month
     cycle: monthly
+    unique_id: plug_rozetka_kholodilnik_saving_month
   plug_0xa4c138fab7a71712_cost_month:
     source: sensor.rozetka_kholodilniki_mansarda_cost_total_2
     name: Розетка холодильники мансарда cost month
     cycle: monthly
+    unique_id: plug_0xa4c138fab7a71712_cost_month
   plug_0xa4c138fab7a71712_cost_today:
     source: sensor.rozetka_kholodilniki_mansarda_cost_total_2
     name: Розетка холодильники мансарда cost today
     cycle: daily
+    unique_id: plug_0xa4c138fab7a71712_cost_today
   plug_0xa4c138fab7a71712_energy_month:
     source: sensor.0xa4c138fab7a71712_energy
     name: Розетка холодильники мансарда energy month
     cycle: monthly
+    unique_id: plug_0xa4c138fab7a71712_energy_month
   plug_0xa4c138fab7a71712_saving_month:
     source: sensor.rozetka_kholodilniki_mansarda_savings_total_2
     name: Розетка холодильники мансарда saving month
     cycle: monthly
-  plug_rozetka_2_cost_month:
-    source: sensor.rozetka_2_cost_total
-    name: Розетка#2 cost month
-    cycle: monthly
-  plug_rozetka_2_cost_today:
-    source: sensor.rozetka_2_cost_total
-    name: Розетка#2 cost today
-    cycle: daily
-  plug_rozetka_2_energy_month:
-    source: sensor.plug_rozetka_2_energy
-    name: Розетка#2 energy month
-    cycle: monthly
-  plug_rozetka_2_saving_month:
-    source: sensor.rozetka_2_savings_total
-    name: Розетка#2 saving month
-    cycle: monthly
+    unique_id: plug_0xa4c138fab7a71712_saving_month
 input_number:
+  plug_rozetka_2_cost_last_month:
+    name: Розетка котёл cost last month
+    min: 0
+    max: 100000
+    step: 0.01
+    mode: box
+    unit_of_measurement: BYN
   plug_rozetka_kholodilnik_cost_last_month:
     name: Розетка холодильник cost last month
     min: 0
@@ -166,13 +185,6 @@ input_number:
     unit_of_measurement: BYN
   plug_0xa4c138fab7a71712_cost_last_month:
     name: Розетка холодильники мансарда cost last month
-    min: 0
-    max: 100000
-    step: 0.01
-    mode: box
-    unit_of_measurement: BYN
-  plug_rozetka_2_cost_last_month:
-    name: Розетка#2 cost last month
     min: 0
     max: 100000
     step: 0.01
