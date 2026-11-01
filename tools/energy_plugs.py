@@ -167,11 +167,13 @@ def main() -> int:
     plugs = []
     for device_id, entity_ids in by_device.items():
         power = next((e for e in entity_ids
-                      if (states.get(e, {}).get("attributes") or {}).get("device_class") == "power"), None)
+                      if e.startswith("sensor.")
+                      and (states.get(e, {}).get("attributes") or {}).get("device_class") == "power"), None)
         energy = next((e for e in entity_ids
-                       if (states.get(e, {}).get("attributes") or {}).get("device_class") == "energy"
+                       if e.startswith("sensor.")
+                       and (states.get(e, {}).get("attributes") or {}).get("device_class") == "energy"
                        and "energy" in e), None)
-        if not power or not energy or power in manual_power:
+        if not power or power in manual_power:
             continue
         device = devices[device_id]
         name = device.get("name_by_user") or device.get("name") or device_id
@@ -199,12 +201,22 @@ def main() -> int:
         return 0
 
     result = {"template": [], "sensor": [], "utility_meter": {}, "input_number": {}}
+    derived: list[tuple[str, dict]] = []
     for plug in plugs:
+        slug = "plug_" + re.sub(r"[^a-z0-9]+", "_",
+                                re.sub(r"(_power|_moshchnost)$", "",
+                                       plug["power"].split(".", 1)[-1]))
+        # Розетка может не отдавать накопленную энергию вовсе (так у NAS-WR10W6:
+        # параметр 17 не растёт). Тогда энергию считаем по мощности — интегралом,
+        # и подставляем в блок ссылку на этот будущий сенсор.
+        energy_source = plug["energy"] or f"sensor.{slug}_energy"
+        if not plug["energy"]:
+            derived.append((slug, plug))
+
         replacements = {
             reference_power: plug["power"],
-            reference_energy or "": plug["energy"],
-            REFERENCE_SLUG: "plug_" + re.sub(r"[^a-z0-9]+", "_",
-                                        re.sub(r"_power$", "", plug["power"].split(".", 1)[-1])),
+            reference_energy or "": energy_source,
+            REFERENCE_SLUG: slug,
             REFERENCE_SLUG.capitalize(): plug["name"],
         }
         replacements.pop("", None)
@@ -223,7 +235,49 @@ def main() -> int:
                 if name:
                     result[key][substitute(name, replacements)] = new_item
 
+    # Розеткам без своего счётчика добавляем сенсор энергии из мощности.
+    # Имя латиницей нарочно: Home Assistant строит entity_id из названия, и для
+    # латиницы он совпадает с именем один в один — значит ссылка из блока выше
+    # (`sensor.<slug>_energy`) точно попадёт в этот сенсор.
+    for slug, plug in derived:
+        result["sensor"].append({
+            "platform": "integration",
+            "source": plug["power"],
+            "name": f"{slug}_energy",
+            "unique_id": f"{slug}_energy",
+            "unit_prefix": "k",
+            "unit_time": "h",
+            "method": "left",
+            "round": 3,
+        })
+
     clean = {key: value for key, value in result.items() if value}
+
+    # Ссылки внутри блока пишутся как sensor.plug_<slug>_..., но Home Assistant
+    # строит entity_id из названия сенсора, а при совпадении добавляет «_2».
+    # Поэтому подставляем настоящий entity_id из реестра по unique_id. Для
+    # совсем новой розетки сенсоров ещё нет — тогда остаётся вычисленное имя,
+    # и его поправит повторный запуск после template.reload.
+    known = {item["unique_id"]: item["entity_id"] for item in entities if item.get("unique_id")}
+    resolved = []
+
+    def resolve_sources(node) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "source" and isinstance(value, str) and value.startswith("sensor.plug_"):
+                    real = known.get(value.split(".", 1)[1])
+                    if real and real != value:
+                        node[key] = real
+                        resolved.append(value)
+                else:
+                    resolve_sources(value)
+        elif isinstance(node, list):
+            for item in node:
+                resolve_sources(item)
+
+    resolve_sources(clean)
+    print(f"  ссылок уточнено по реестру: {len(resolved)}")
+
     OUTPUT.write_text(HEADER.format(stamp=time.strftime("%Y-%m-%d %H:%M"), count=len(plugs),
                                     areas=", ".join(sorted({p["area"] for p in plugs if p["area"]})) or "—")
                       + yaml.safe_dump(clean, allow_unicode=True, sort_keys=False, width=300),

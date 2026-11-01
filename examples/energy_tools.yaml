@@ -24,18 +24,28 @@ script:
     icon: mdi:power-plug-plus
     description: Находит розетки с мониторингом и дописывает блоки учёта
     sequence:
+      # Два прохода: первый создаёт шаблоны, второй уточняет ссылки между ними
+      # по реестру сущностей. Без этого накопители стоимости ссылаются на
+      # несуществующие имена сенсоров и остаются в состоянии «неизвестно».
       - action: shell_command.generate_energy_plugs
         response_variable: plugs_result
       - delay:
           seconds: 2
       - action: template.reload
       - delay:
-          seconds: 3
+          seconds: 5
+      - action: shell_command.generate_energy_plugs
+        response_variable: plugs_result2
+      - delay:
+          seconds: 2
+      - action: template.reload
+      - delay:
+          seconds: 5
       - action: persistent_notification.create
         data:
           title: "Учёт по розеткам обновлён"
           notification_id: energy_plugs
           message: >-
-            {{ plugs_result.stdout if plugs_result is defined and plugs_result.stdout
+            {{ plugs_result2.stdout if plugs_result2 is defined and plugs_result2.stdout
                else 'Готово. Если новые сенсоры не появились — перезапустите Home Assistant.' }}
     mode: single

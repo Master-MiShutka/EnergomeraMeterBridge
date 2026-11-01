@@ -40,6 +40,20 @@ utility_meter:
 
 template:
   - sensor:
+      # --- Общий расход по счётчику (сумма тарифных регистров) ----------------
+      # Нужен карточке сравнения за год: она работает по накопительной статистике.
+      - name: "Дом: расход по счётчику всего"
+        unique_id: house_energy_total
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: total_increasing
+        icon: mdi:counter
+        state: >-
+          {% set t1 = states('sensor.energomera_ce301_active_energy_t1') | float(0) -%}
+          {% set t2 = states('sensor.energomera_ce301_active_energy_t2') | float(0) -%}
+          {% set t3 = states('sensor.energomera_ce301_active_energy_t3') | float(0) -%}
+          {{ (t1 + t2 + t3) | round(3) }}
+
       # --- ветвь «Жилой дом» --------------------------------------------------
       - name: "Ветвь Жилой дом: покрыто розетками"
         unique_id: branch_living_monitored
@@ -47,7 +61,9 @@ template:
         icon: mdi:home-lightning-bolt
         state: >-
           {% set prefix = {'boiler': 'Кухня', 'heating_cable': 'Жилой дом', 'pc': 'Жилой дом',
-                           'attic_convector': 'Мастерская', 'ev_charging': 'Мастерская'} -%}
+                           'attic_convector': 'Мастерская', 'ev_charging': 'Мастерская',
+                           'rozetka_kholodilnik': 'Кухня', 'rozetka_2': 'Мастерская',
+                           'rozetka_kholodilniki_mansarda': 'Мастерская'} -%}
           {% set by_area = {'Спальня': 'Жилой дом', 'Гостиная': 'Жилой дом', 'Зал': 'Жилой дом',
                             'Котельная': 'Жилой дом', 'Подвал': 'Мастерская',
                             'Мастерская 1 этаж': 'Мастерская', 'Мансарда': 'Мастерская',
@@ -78,7 +94,9 @@ template:
         icon: mdi:tools
         state: >-
           {% set prefix = {'boiler': 'Кухня', 'heating_cable': 'Жилой дом', 'pc': 'Жилой дом',
-                           'attic_convector': 'Мастерская', 'ev_charging': 'Мастерская'} -%}
+                           'attic_convector': 'Мастерская', 'ev_charging': 'Мастерская',
+                           'rozetka_kholodilnik': 'Кухня', 'rozetka_2': 'Мастерская',
+                           'rozetka_kholodilniki_mansarda': 'Мастерская'} -%}
           {% set by_area = {'Спальня': 'Жилой дом', 'Гостиная': 'Жилой дом', 'Зал': 'Жилой дом',
                             'Котельная': 'Жилой дом', 'Подвал': 'Мастерская',
                             'Мастерская 1 этаж': 'Мастерская', 'Мансарда': 'Мастерская',
@@ -109,7 +127,9 @@ template:
         icon: mdi:stove
         state: >-
           {% set prefix = {'boiler': 'Кухня', 'heating_cable': 'Жилой дом', 'pc': 'Жилой дом',
-                           'attic_convector': 'Мастерская', 'ev_charging': 'Мастерская'} -%}
+                           'attic_convector': 'Мастерская', 'ev_charging': 'Мастерская',
+                           'rozetka_kholodilnik': 'Кухня', 'rozetka_2': 'Мастерская',
+                           'rozetka_kholodilniki_mansarda': 'Мастерская'} -%}
           {% set by_area = {'Спальня': 'Жилой дом', 'Гостиная': 'Жилой дом', 'Зал': 'Жилой дом',
                             'Котельная': 'Жилой дом', 'Подвал': 'Мастерская',
                             'Мастерская 1 этаж': 'Мастерская', 'Мансарда': 'Мастерская',
