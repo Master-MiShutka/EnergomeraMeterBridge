@@ -49,10 +49,18 @@ template:
         state_class: total_increasing
         icon: mdi:counter
         state: >-
-          {% set t1 = states('sensor.energomera_ce301_active_energy_t1') | float(0) -%}
-          {% set t2 = states('sensor.energomera_ce301_active_energy_t2') | float(0) -%}
-          {% set t3 = states('sensor.energomera_ce301_active_energy_t3') | float(0) -%}
-          {{ (t1 + t2 + t3) | round(3) }}
+          {% set total = states('sensor.energomera_ce301_active_energy_total') | float(0) -%}
+          {% if total > 0 -%}
+            {{ total | round(3) }}
+          {%- else -%}
+            {# Счётчик отдаёт суммарный регистр; если его нет — складываем все зоны. #}
+            {% set zones = ['t1', 't2', 't3', 't4', 't5'] -%}
+            {% set ns = namespace(v=0) -%}
+            {% for z in zones -%}
+              {% set ns.v = ns.v + states('sensor.energomera_ce301_active_energy_' ~ z) | float(0) -%}
+            {% endfor -%}
+            {{ ns.v | round(3) }}
+          {%- endif %}
 
       # --- ветвь «Жилой дом» --------------------------------------------------
       - name: "Ветвь Жилой дом: покрыто розетками"
