@@ -467,6 +467,40 @@ input_number:
     mode: box
     unit_of_measurement: "BYN"
 
+  # --- Показания счётчика на 1-е число ПРЕДЫДУЩЕГО месяца -------------------
+  # Счётчик отдаёт архив только на начало текущего месяца (ENMPE), а для
+  # «расхода за прошедший месяц» нужна ещё и граница прошлого месяца.
+  # Её сохраняет автоматизация в последний день месяца, пока счётчик ещё
+  # показывает старое значение.
+  meter_prev_start_total:
+    name: "Meter previous month start total"
+    min: 0
+    max: 1000000
+    step: 0.001
+    mode: box
+    unit_of_measurement: "kWh"
+  meter_prev_start_t1:
+    name: "Meter previous month start T1"
+    min: 0
+    max: 1000000
+    step: 0.001
+    mode: box
+    unit_of_measurement: "kWh"
+  meter_prev_start_t2:
+    name: "Meter previous month start T2"
+    min: 0
+    max: 1000000
+    step: 0.001
+    mode: box
+    unit_of_measurement: "kWh"
+  meter_prev_start_t3:
+    name: "Meter previous month start T3"
+    min: 0
+    max: 1000000
+    step: 0.001
+    mode: box
+    unit_of_measurement: "kWh"
+
 automation:
   # --- 0. Ежедневный снимок расхода для графика по дням месяца --------------
   - alias: "Энергия: снимок расхода за сутки"
@@ -532,49 +566,81 @@ automation:
           value: "{{ states('sensor.pc_cost_month') | float(0) }}"
     mode: single
 
+  # --- 1б. Снимок показаний счётчика на границу месяца ----------------------
+  # Счётчик отдаёт архив только на начало ТЕКУЩЕГО месяца. Чтобы посчитать
+  # расход за прошедший месяц, в последний день сохраняем то, что счётчик
+  # показывает сейчас: после полуночи это станет «началом прошлого месяца».
+  - alias: "Энергия: снимок показаний счётчика на границу месяца"
+    id: energy_meter_month_start_snapshot
+    description: >-
+      Сохраняет показания счётчика по тарифным зонам незадолго до смены месяца,
+      чтобы 1-го числа посчитать расход за прошедший месяц
+    triggers:
+      - trigger: time
+        at: "23:59:30"
+    condition:
+      - condition: template
+        value_template: "{{ (now() + timedelta(days=1)).day == 1 }}"
+    actions:
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.meter_prev_start_total
+        data:
+          value: "{{ states('sensor.energomera_ce301_energy_at_month_start_total') | float(0) }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.meter_prev_start_t1
+        data:
+          value: "{{ states('sensor.energomera_ce301_energy_at_month_start_t1') | float(0) }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.meter_prev_start_t2
+        data:
+          value: "{{ states('sensor.energomera_ce301_energy_at_month_start_t2') | float(0) }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.meter_prev_start_t3
+        data:
+          value: "{{ states('sensor.energomera_ce301_energy_at_month_start_t3') | float(0) }}"
+    mode: single
+
   # --- 2. Отчёт в Telegram 1-го числа --------------------------------------
   - alias: "Энергия: отчёт за прошлый месяц в Telegram"
     id: energy_cost_month_report
     description: >-
-      Отправляет затраты за прошедший месяц: всего по дому (по тарифным
-      регистрам счётчика) и по отдельным устройствам
+      Присылает показания счётчика на 1-е число по тарифным зонам и расход
+      за прошедший месяц: всего по дому и по отдельным устройствам
     triggers:
       - trigger: time
-        at: "09:34:00"
+        at: "09:00:00"
     condition:
       - condition: template
         value_template: "{{ now().day == 1 }}"
     actions:
-      # Расход по тарифным зонам за прошлый месяц берём из сенсоров
-      # «на начало прошлого месяца» и «на начало текущего месяца» самого счётчика
-      # (ENMPE и ENMPE_PREV) — они сбрасываются не в полночь, а при смене месяца
-      # по данным счётчика, поэтому читаются в любой момент.
+      # Показания на 1-е число текущего месяца счётчик отдаёт сам (архив ENMPE).
+      # Показания на 1-е число прошлого месяца лежат в помощниках: их сохранила
+      # автоматизация «снимок показаний счётчика на границу месяца».
       - variables:
-          e_prev_total: >-
-            {{ (states('sensor.energomera_ce301_energy_at_month_start_total') | float(0)
-                - states('sensor.ves_dom_obshchii_schetchik_elektroenergii_energy_at_previous_month_start_total') | float(0)) | round(2) }}
+          beg_total: "{{ states('sensor.energomera_ce301_energy_at_month_start_total') | float(0) }}"
+          beg_t1: "{{ states('sensor.energomera_ce301_energy_at_month_start_t1') | float(0) }}"
+          beg_t2: "{{ states('sensor.energomera_ce301_energy_at_month_start_t2') | float(0) }}"
+          beg_t3: "{{ states('sensor.energomera_ce301_energy_at_month_start_t3') | float(0) }}"
+          prev_total: "{{ states('input_number.meter_prev_start_total') | float(0) }}"
+          prev_t1: "{{ states('input_number.meter_prev_start_t1') | float(0) }}"
+          prev_t2: "{{ states('input_number.meter_prev_start_t2') | float(0) }}"
+          prev_t3: "{{ states('input_number.meter_prev_start_t3') | float(0) }}"
+          have_prev: "{{ states('input_number.meter_prev_start_total') | float(0) > 0 }}"
           p1: "{{ states('input_number.tariff_t1') | float(0) }}"
           p2: "{{ states('input_number.tariff_t2') | float(0) }}"
           p3: "{{ states('input_number.tariff_t3') | float(0) }}"
-          e1: >-
-            {{ (states('sensor.energomera_ce301_energy_at_month_start_t1') | float(0)
-                - states('sensor.ves_dom_obshchii_schetchik_elektroenergii_energy_at_previous_month_start_t1') | float(0)) | round(2) }}
-          e2: >-
-            {{ (states('sensor.energomera_ce301_energy_at_month_start_t2') | float(0)
-                - states('sensor.ves_dom_obshchii_schetchik_elektroenergii_energy_at_previous_month_start_t2') | float(0)) | round(2) }}
-          e3: >-
-            {{ (states('sensor.energomera_ce301_energy_at_month_start_t3') | float(0)
-                - states('sensor.ves_dom_obshchii_schetchik_elektroenergii_energy_at_previous_month_start_t3') | float(0)) | round(2) }}
-          c_boiler: "{{ states('input_number.boiler_cost_last_month') | float(0) }}"
-          c_cable: "{{ states('input_number.heating_cable_cost_last_month') | float(0) }}"
-          c_convector: "{{ states('input_number.attic_convector_cost_last_month') | float(0) }}"
-          c_pc: "{{ states('input_number.pc_cost_last_month') | float(0) }}"
-          c_ev: "{{ states('sensor.ev_charging_cost_last_month') | float(0) }}"
+          e1: "{{ (beg_t1 - prev_t1) | round(2) if have_prev else 0 }}"
+          e2: "{{ (beg_t2 - prev_t2) | round(2) if have_prev else 0 }}"
+          e3: "{{ (beg_t3 - prev_t3) | round(2) if have_prev else 0 }}"
+          e_prev_total: "{{ (beg_total - prev_total) | round(2) if have_prev else 0 }}"
           total: "{{ (e1 * p1 + e2 * p2 + e3 * p3) | round(2) }}"
           tracked: "{{ states.sensor | selectattr('entity_id', 'match', '.*_cost_month$') | rejectattr('entity_id', 'match', 'sensor\\.(house|gran|obshchii|energomera)') | map(attribute='state') | map('float', 0) | sum | round(2) }}"
-          # График расхода по дням месяца: столбики из блоков. Данные берём из
-          # input_text.daily_energy, который заполняется каждый день в 23:59:30;
-          # читаем только те дни, что были в прошлом месяце.
+          # Расход по дням месяца: столбики из блоков, данные из
+          # input_text.daily_energy (заполняется каждый день в 23:59:30).
           chart: >-
             {% set days = (now().replace(day=1) - timedelta(days=1)).day -%}
             {% set raw = (states('input_text.daily_energy') or '').split(',') -%}
@@ -591,11 +657,18 @@ automation:
             <pre>{{ bars.out | join('\n') }}</pre>
       - action: telegram_bot.send_message
         data:
-          chat_id: 123456789          # ← ваш chat_id
+          config_entry_id: 01KB8B55HJ6FA3YQCTHBAHF2W0
           parse_mode: html
           message: |
             {%- from 'money.jinja' import money -%}
-            📊 <b>Электроэнергия за прошлый месяц</b>
+            📟 <b>Показания счётчика на 1-е число месяца</b>
+            ∑ {{ beg_total | round(2) }} кВт·ч
+            • T1 (пик 17–23): {{ beg_t1 | round(2) }} кВт·ч
+            • T2 (ночь 23–6): {{ beg_t2 | round(2) }} кВт·ч
+            • T3 (остальное): {{ beg_t3 | round(2) }} кВт·ч
+
+            {% if have_prev -%}
+            📊 <b>Расход за прошедший месяц</b>
             Всего: <b>{{ money(total) }}</b> ({{ e_prev_total }} кВт·ч)
 
             По тарифным зонам:
@@ -604,7 +677,7 @@ automation:
             • T3 остальное время: {{ e3 }} кВт·ч × {{ p3 }} = {{ money((e3 * p3) | round(2)) }}
 
             По устройствам:
-                        {% for entity in states.sensor | selectattr('entity_id', 'match', '.*_cost_month$') | rejectattr('entity_id', 'match', 'sensor\\.(house|gran|obshchii|energomera)') | map(attribute='entity_id') | sort -%}
+            {% for entity in states.sensor | selectattr('entity_id', 'match', '.*_cost_month$') | rejectattr('entity_id', 'match', 'sensor\\.(house|gran|obshchii|energomera)') | map(attribute='entity_id') | sort -%}
             • {{ state_attr(entity, 'friendly_name') | replace(' cost month', '') }}: {{ money(states(entity)) }}
             {% endfor -%}
 
@@ -613,11 +686,12 @@ automation:
             {{ chart }}
 
             Экономия относительно пикового тарифа: за месяц
-            {{ money(states('sensor.house_savings_month') | float(0) | round(2)) }},
-            по розеткам {{ states('sensor.boiler_saving_month') | float(0) | round(2) }}
-            + {{ states('sensor.heating_cable_saving_month') | float(0) | round(2) }}
-            + {{ states('sensor.attic_convector_saving_month') | float(0) | round(2) }}
-            + {{ money(states('sensor.pc_saving_month') | float(0) | round(2)) }}.
+            {{ money(states('sensor.house_savings_month') | float(0) | round(2)) }}.
+            {% else -%}
+            Расхода за прошедший месяц пока нет: снимок показаний на границу
+            месяца появится после первого полного месяца работы. График
+            помесячного расхода за год — на панели «Электроэнергия», вкладка «Месяц».
+            {% endif -%}
     mode: single
 
   # --- 3. Мощный прибор включился в дорогой зоне ----------------------------
