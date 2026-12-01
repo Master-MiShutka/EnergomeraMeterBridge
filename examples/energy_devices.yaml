@@ -435,6 +435,14 @@ input_text:
     max: 255
     icon: mdi:chart-timeline-variant
 
+  # Архив прошлого месяца. Нужен потому, что daily_energy постоянно
+  # переписывается под текущий месяц: к 1-му числу в нём уже дни нового месяца,
+  # и график «за прошлый месяц» показывал бы не то.
+  daily_energy_month:
+    name: "Daily energy last month CSV"
+    max: 255
+    icon: mdi:archive-clock-outline
+
 input_number:
   # --- Снимок затрат за прошедший месяц (заполняется автоматизацией) --------
   # Создаются как помощники «Число» с максимумом 100000 и шагом 0.01.
@@ -467,33 +475,72 @@ input_number:
     mode: box
     unit_of_measurement: "BYN"
 
+  # --- Показание счётчика на момент прошлого суточного снимка ----------------
+  # Нужно, чтобы считать расход за сутки по абсолютному показанию счётчика,
+  # а не по utility_meter: тот не сохраняет состояние при перезапуске
+  # Home Assistant и к вечеру показывает расход только с последнего старта.
+  meter_day_base:
+    name: "Meter reading at last day snapshot"
+    min: 0
+    max: 1000000
+    step: 0.001
+    mode: box
+    unit_of_measurement: "kWh"
+
 automation:
   # --- 0. Ежедневный снимок расхода для графика по дням месяца --------------
   - alias: "Энергия: снимок расхода за сутки"
     id: energy_daily_energy_snapshot
     description: >-
-      Каждый день в 23:59:30 записывает расход за прошедшие сутки в свою ячейку
-      строки input_text.daily_energy — из неё 1-го числа строится график по дням
+      В 23:59:30 записывает расход за прошедшие сутки. Считается по суммарному
+      регистру счётчика: текущее показание минус сохранённое вчера. В последний
+      день месяца строка копируется в архив и обнуляется
     triggers:
       - trigger: time
         at: "23:59:30"
     actions:
+      - variables:
+          total: "{{ states('sensor.energomera_ce301_active_energy_total') | float(0) }}"
+          base: "{{ states('input_number.meter_day_base') | float(0) }}"
+          day: "{{ now().day }}"
+          last_day: "{{ (now() + timedelta(days=1)).day == 1 }}"
+          # Счётчик недоступен или показание откатилось назад — данных за сутки
+          # нет, пишем нуль, а опорное показание не трогаем.
+          today: >-
+            {{ (total - base) | round(2) if (total > 0 and base > 0 and total >= base) else 0 }}
       - action: input_text.set_value
         target:
           entity_id: input_text.daily_energy
         data:
-          # Раскладываем строку "12.40,15.10,…" по дням месяца: в ячейку
-          # сегодняшнего дня кладём расход за сутки, остальные сохраняем.
           value: >-
-            {% set day = now().day -%}
-            {% set today = states('sensor.energy_today_total') | float(0) -%}
             {% set old = (states('input_text.daily_energy') or '').split(',') -%}
             {% set ns = namespace(items=[]) -%}
             {% for i in range(1, 32) -%}
-              {% set value = today if i == day else (old[i - 1] | float(0) if old | length >= i else 0) -%}
-              {% set ns.items = ns.items + ['%.2f' % value] -%}
+              {% set v = today if i == day else (old[i - 1] | float(0) if old | length >= i else 0) -%}
+              {% set ns.items = ns.items + ['%.2f' % v] -%}
             {% endfor -%}
             {{ ns.items | join(',') }}
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.meter_day_base
+        data:
+          value: "{{ total if total > 0 else base }}"
+      # Последний день месяца: закрываем строку как архив прошлого месяца
+      # и начинаем новый месяц с нулей.
+      - if:
+          - condition: template
+            value_template: "{{ last_day }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.daily_energy_month
+            data:
+              value: "{{ states('input_text.daily_energy') }}"
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.daily_energy
+            data:
+              value: "{{ '0.00,' * 30 ~ '0.00' }}"
     mode: single
 
   # --- 1. Снимок месячных затрат за 30 секунд до полуночи -------------------
@@ -530,6 +577,22 @@ automation:
           entity_id: input_number.pc_cost_last_month
         data:
           value: "{{ states('sensor.pc_cost_month') | float(0) }}"
+      # Розетки, чьи блоки создаёт генератор energy_plugs.py
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.plug_rozetka_2_cost_last_month
+        data:
+          value: "{{ states('sensor.rozetka_kotel_cost_month') | float(0) }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.plug_rozetka_kholodilnik_cost_last_month
+        data:
+          value: "{{ states('sensor.rozetka_kholodilnik_cost_month') | float(0) }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.plug_0xa4c138fab7a71712_cost_last_month
+        data:
+          value: "{{ states('sensor.rozetka_kholodilniki_mansarda_cost_month') | float(0) }}"
     mode: single
 
   # --- 2. Отчёт в Telegram 1-го числа --------------------------------------
@@ -547,7 +610,7 @@ automation:
     actions:
       # Счётчик сам отдаёт оба архива: показание на 1-е число текущего месяца
       # (ENMPE) и на 1-е число прошлого месяца (ENMPE_PREV). Их разница и есть
-      # расход за прошедший месяц — никаких снимков и помощников не нужно.
+      # расход за прошедший месяц.
       - variables:
           beg_total: "{{ states('sensor.energomera_ce301_energy_at_month_start_total') | float(0) }}"
           beg_t1: "{{ states('sensor.energomera_ce301_energy_at_month_start_t1') | float(0) }}"
@@ -557,8 +620,6 @@ automation:
           prev_t1: "{{ states('sensor.energomera_ce301_energy_at_previous_month_start_t1') | float(0) }}"
           prev_t2: "{{ states('sensor.energomera_ce301_energy_at_previous_month_start_t2') | float(0) }}"
           prev_t3: "{{ states('sensor.energomera_ce301_energy_at_previous_month_start_t3') | float(0) }}"
-          # Оба показания должны быть настоящими числами, иначе считаем, что
-          # сравнивать не с чем (например, счётчик только что установлен).
           have_prev: "{{ prev_total > 0 and beg_total > 0 }}"
           p1: "{{ states('input_number.tariff_t1') | float(0) }}"
           p2: "{{ states('input_number.tariff_t2') | float(0) }}"
@@ -568,21 +629,42 @@ automation:
           e3: "{{ (beg_t3 - prev_t3) | round(2) if have_prev else 0 }}"
           e_prev_total: "{{ (beg_total - prev_total) | round(2) if have_prev else 0 }}"
           total: "{{ (e1 * p1 + e2 * p2 + e3 * p3) | round(2) }}"
-          tracked: "{{ states.sensor | selectattr('entity_id', 'match', '.*_cost_month$') | rejectattr('entity_id', 'match', 'sensor\\.(house|gran|obshchii|energomera)') | map(attribute='state') | map('float', 0) | sum | round(2) }}"
+          # Затраты по устройствам за ПРОШЕДШИЙ месяц. Брать *_cost_month нельзя:
+          # 1-го числа он уже обнулён и показывает несколько часов нового месяца.
+          # Здесь — значения, сохранённые в последний день месяца.
+          devices: >-
+            {{ [
+                 {'name': 'Бойлер', 'cost': states('input_number.boiler_cost_last_month') | float(0)},
+                 {'name': 'Греющий кабель', 'cost': states('input_number.heating_cable_cost_last_month') | float(0)},
+                 {'name': 'Конвектор мансарда', 'cost': states('input_number.attic_convector_cost_last_month') | float(0)},
+                 {'name': 'Компьютер', 'cost': states('input_number.pc_cost_last_month') | float(0)},
+                 {'name': 'Зарядка EV', 'cost': states('sensor.ev_charging_cost_last_month') | float(0)},
+                 {'name': 'Розетка котёл', 'cost': states('input_number.plug_rozetka_2_cost_last_month') | float(0)},
+                 {'name': 'Розетка холодильник', 'cost': states('input_number.plug_rozetka_kholodilnik_cost_last_month') | float(0)},
+                 {'name': 'Розетка холодильники мансарда', 'cost': states('input_number.plug_0xa4c138fab7a71712_cost_last_month') | float(0)}
+               ] }}
+          tracked: "{{ devices | map(attribute='cost') | sum | round(2) }}"
+          # Расход по дням месяца из архива прошлого месяца (его закрывает
+          # суточный снимок в последний день).
           chart: >-
             {% set days = (now().replace(day=1) - timedelta(days=1)).day -%}
-            {% set raw = (states('input_text.daily_energy') or '').split(',') -%}
+            {% set raw = (states('input_text.daily_energy_month') or '').split(',') -%}
             {% set ns = namespace(items=[]) -%}
             {% for i in range(days) -%}
               {% set ns.items = ns.items + [(raw[i] | float(0) if raw | length > i else 0)] -%}
             {% endfor -%}
             {% set peak = ns.items | max -%}
+            {% if (ns.items | sum) < 1 -%}
+            График по дням: архив за прошлый месяц пуст — прежний способ записи
+            был ненадёжен. Новый начнёт заполняться с текущего месяца.
+            {% else -%}
             {% set bars = namespace(out=['Расход по дням, кВт·ч (' ~ (ns.items | sum | round(1)) ~ ' за месяц)']) -%}
             {% for v in ns.items -%}
               {% set width = ((v / peak * 18) | round(0, 'floor') | int) if peak > 0 else 0 -%}
               {% set bars.out = bars.out + ['%02d |%s %.2f' % (loop.index, '█' * width, v)] -%}
             {% endfor -%}
             <pre>{{ bars.out | join('\n') }}</pre>
+            {% endif -%}
       - action: telegram_bot.send_message
         data:
           config_entry_id: 01KB8B55HJ6FA3YQCTHBAHF2W0
@@ -605,8 +687,8 @@ automation:
             • T3 остальное время: {{ e3 }} кВт·ч × {{ p3 }} = {{ money((e3 * p3) | round(2)) }}
 
             По устройствам:
-            {% for entity in states.sensor | selectattr('entity_id', 'match', '.*_cost_month$') | rejectattr('entity_id', 'match', 'sensor\\.(house|gran|obshchii|energomera)') | map(attribute='entity_id') | sort -%}
-            • {{ state_attr(entity, 'friendly_name') | replace(' cost month', '') }}: {{ money(states(entity)) }}
+            {% for d in devices -%}
+            • {{ d.name }}: {{ money(d.cost) }}
             {% endfor -%}
 
             • Прочее (свет, бытовая техника): {{ money((total - tracked) | round(2)) }}
@@ -616,9 +698,8 @@ automation:
             Экономия относительно пикового тарифа: за месяц
             {{ money(states('sensor.house_savings_month') | float(0) | round(2)) }}.
             {% else -%}
-            Расхода за прошедший месяц пока нет: снимок показаний на границу
-            месяца появится после первого полного месяца работы. График
-            помесячного расхода за год — на панели «Электроэнергия», вкладка «Месяц».
+            Расхода за прошедший месяц пока нет: счётчик ещё не отдал архив
+            на начало прошлого месяца.
             {% endif -%}
     mode: single
 
