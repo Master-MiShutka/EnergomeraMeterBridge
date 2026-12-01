@@ -1917,6 +1917,9 @@ def main():
     client = build_mqtt_client(cfg)
 
     last_slow_poll = 0
+    # on_connect публикует online при каждом подключении к брокеру. Флаг нужен,
+    # чтобы вернуть метку после разового сбоя цикла, не переподключаясь.
+    status_online = True
     log.info(
         "Starting poll loop: read_mode=%s, fast_interval=%ss, slow_interval=%ss",
         cfg["meter"].get("read_mode"), interval, slow_interval,
@@ -1933,6 +1936,13 @@ def main():
             mymeter = open_meter(cfg)
             values = read_all(cfg, mymeter, read_slow_data)
             publish_values(client, cfg, values)
+            # Сбой предыдущего цикла мог оставить в брокере retained-метку
+            # «offline». Home Assistant по ней считает все датчики счётчика
+            # недоступными, хотя данные уже идут, поэтому возвращаем «online».
+            if not status_online:
+                client.publish(f"{cfg['mqtt']['topic_prefix']}/status", "online", retain=True)
+                status_online = True
+                log.info("Связь со счётчиком восстановлена — метка статуса снова online")
             if cfg.pop("_serial_changed", False):
                 log.info("Заводской номер счётчика получен (%s) — публикую "
                          "discovery заново, чтобы он попал в карточку устройства",
@@ -1945,6 +1955,7 @@ def main():
                 last_slow_poll = time.monotonic()
         except Exception as e:
             log.exception("Poll cycle failed: %s", e)
+            status_online = False
             try:
                 client.publish(f"{cfg['mqtt']['topic_prefix']}/status",
                                "offline", retain=True)

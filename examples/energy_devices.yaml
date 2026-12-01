@@ -467,40 +467,6 @@ input_number:
     mode: box
     unit_of_measurement: "BYN"
 
-  # --- Показания счётчика на 1-е число ПРЕДЫДУЩЕГО месяца -------------------
-  # Счётчик отдаёт архив только на начало текущего месяца (ENMPE), а для
-  # «расхода за прошедший месяц» нужна ещё и граница прошлого месяца.
-  # Её сохраняет автоматизация в последний день месяца, пока счётчик ещё
-  # показывает старое значение.
-  meter_prev_start_total:
-    name: "Meter previous month start total"
-    min: 0
-    max: 1000000
-    step: 0.001
-    mode: box
-    unit_of_measurement: "kWh"
-  meter_prev_start_t1:
-    name: "Meter previous month start T1"
-    min: 0
-    max: 1000000
-    step: 0.001
-    mode: box
-    unit_of_measurement: "kWh"
-  meter_prev_start_t2:
-    name: "Meter previous month start T2"
-    min: 0
-    max: 1000000
-    step: 0.001
-    mode: box
-    unit_of_measurement: "kWh"
-  meter_prev_start_t3:
-    name: "Meter previous month start T3"
-    min: 0
-    max: 1000000
-    step: 0.001
-    mode: box
-    unit_of_measurement: "kWh"
-
 automation:
   # --- 0. Ежедневный снимок расхода для графика по дням месяца --------------
   - alias: "Энергия: снимок расхода за сутки"
@@ -566,44 +532,6 @@ automation:
           value: "{{ states('sensor.pc_cost_month') | float(0) }}"
     mode: single
 
-  # --- 1б. Снимок показаний счётчика на границу месяца ----------------------
-  # Счётчик отдаёт архив только на начало ТЕКУЩЕГО месяца. Чтобы посчитать
-  # расход за прошедший месяц, в последний день сохраняем то, что счётчик
-  # показывает сейчас: после полуночи это станет «началом прошлого месяца».
-  - alias: "Энергия: снимок показаний счётчика на границу месяца"
-    id: energy_meter_month_start_snapshot
-    description: >-
-      Сохраняет показания счётчика по тарифным зонам незадолго до смены месяца,
-      чтобы 1-го числа посчитать расход за прошедший месяц
-    triggers:
-      - trigger: time
-        at: "23:59:30"
-    condition:
-      - condition: template
-        value_template: "{{ (now() + timedelta(days=1)).day == 1 }}"
-    actions:
-      - action: input_number.set_value
-        target:
-          entity_id: input_number.meter_prev_start_total
-        data:
-          value: "{{ states('sensor.energomera_ce301_energy_at_month_start_total') | float(0) }}"
-      - action: input_number.set_value
-        target:
-          entity_id: input_number.meter_prev_start_t1
-        data:
-          value: "{{ states('sensor.energomera_ce301_energy_at_month_start_t1') | float(0) }}"
-      - action: input_number.set_value
-        target:
-          entity_id: input_number.meter_prev_start_t2
-        data:
-          value: "{{ states('sensor.energomera_ce301_energy_at_month_start_t2') | float(0) }}"
-      - action: input_number.set_value
-        target:
-          entity_id: input_number.meter_prev_start_t3
-        data:
-          value: "{{ states('sensor.energomera_ce301_energy_at_month_start_t3') | float(0) }}"
-    mode: single
-
   # --- 2. Отчёт в Telegram 1-го числа --------------------------------------
   - alias: "Энергия: отчёт за прошлый месяц в Telegram"
     id: energy_cost_month_report
@@ -617,19 +545,21 @@ automation:
       - condition: template
         value_template: "{{ now().day == 1 }}"
     actions:
-      # Показания на 1-е число текущего месяца счётчик отдаёт сам (архив ENMPE).
-      # Показания на 1-е число прошлого месяца лежат в помощниках: их сохранила
-      # автоматизация «снимок показаний счётчика на границу месяца».
+      # Счётчик сам отдаёт оба архива: показание на 1-е число текущего месяца
+      # (ENMPE) и на 1-е число прошлого месяца (ENMPE_PREV). Их разница и есть
+      # расход за прошедший месяц — никаких снимков и помощников не нужно.
       - variables:
           beg_total: "{{ states('sensor.energomera_ce301_energy_at_month_start_total') | float(0) }}"
           beg_t1: "{{ states('sensor.energomera_ce301_energy_at_month_start_t1') | float(0) }}"
           beg_t2: "{{ states('sensor.energomera_ce301_energy_at_month_start_t2') | float(0) }}"
           beg_t3: "{{ states('sensor.energomera_ce301_energy_at_month_start_t3') | float(0) }}"
-          prev_total: "{{ states('input_number.meter_prev_start_total') | float(0) }}"
-          prev_t1: "{{ states('input_number.meter_prev_start_t1') | float(0) }}"
-          prev_t2: "{{ states('input_number.meter_prev_start_t2') | float(0) }}"
-          prev_t3: "{{ states('input_number.meter_prev_start_t3') | float(0) }}"
-          have_prev: "{{ states('input_number.meter_prev_start_total') | float(0) > 0 }}"
+          prev_total: "{{ states('sensor.energomera_ce301_energy_at_previous_month_start_total') | float(0) }}"
+          prev_t1: "{{ states('sensor.energomera_ce301_energy_at_previous_month_start_t1') | float(0) }}"
+          prev_t2: "{{ states('sensor.energomera_ce301_energy_at_previous_month_start_t2') | float(0) }}"
+          prev_t3: "{{ states('sensor.energomera_ce301_energy_at_previous_month_start_t3') | float(0) }}"
+          # Оба показания должны быть настоящими числами, иначе считаем, что
+          # сравнивать не с чем (например, счётчик только что установлен).
+          have_prev: "{{ prev_total > 0 and beg_total > 0 }}"
           p1: "{{ states('input_number.tariff_t1') | float(0) }}"
           p2: "{{ states('input_number.tariff_t2') | float(0) }}"
           p3: "{{ states('input_number.tariff_t3') | float(0) }}"
@@ -639,8 +569,6 @@ automation:
           e_prev_total: "{{ (beg_total - prev_total) | round(2) if have_prev else 0 }}"
           total: "{{ (e1 * p1 + e2 * p2 + e3 * p3) | round(2) }}"
           tracked: "{{ states.sensor | selectattr('entity_id', 'match', '.*_cost_month$') | rejectattr('entity_id', 'match', 'sensor\\.(house|gran|obshchii|energomera)') | map(attribute='state') | map('float', 0) | sum | round(2) }}"
-          # Расход по дням месяца: столбики из блоков, данные из
-          # input_text.daily_energy (заполняется каждый день в 23:59:30).
           chart: >-
             {% set days = (now().replace(day=1) - timedelta(days=1)).day -%}
             {% set raw = (states('input_text.daily_energy') or '').split(',') -%}
@@ -692,6 +620,28 @@ automation:
             месяца появится после первого полного месяца работы. График
             помесячного расхода за год — на панели «Электроэнергия», вкладка «Месяц».
             {% endif -%}
+    mode: single
+
+  # --- 2б. Страж метки «на связи» у счётчика --------------------------------
+  # Дополнение публикует «offline» при сбое цикла опроса, а «online» — только
+  # при переподключении к брокеру. Если связь при этом не рвалась, метка
+  # остаётся «offline»: данные идут, а Home Assistant считает все датчики
+  # счётчика недоступными. Пока это не исправлено в самом дополнении,
+  # возвращаем метку каждый раз, когда приходят данные.
+  - alias: "Энергия: метка «на связи» у счётчика"
+    id: energy_meter_availability_guard
+    description: >-
+      Возвращает метку main_home_meter/status в online при получении данных,
+      иначе после разового сбоя все датчики счётчика остаются недоступными
+    triggers:
+      - trigger: mqtt
+        topic: main_home_meter/powep
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: main_home_meter/status
+          payload: "online"
+          retain: true
     mode: single
 
   # --- 3. Мощный прибор включился в дорогой зоне ----------------------------
